@@ -114,6 +114,13 @@ canvas{display:block;width:100%}
 .tag.ok{background:#1b2a1f;color:#8fd6a8}.tag.rej{background:#3a1d20;color:#ff9da1}
 .tag.tgains{background:#1a2733;color:var(--est-line)}.tag.boot{background:#2c2616;color:var(--warn)}
 .tag.sys{background:#1e2530;color:var(--text2)}.tag.err{background:#3a1d20;color:#ff9da1}
+.tag.act{background:#1e2a33;color:#9ad8f2}
+.src{display:inline-block;min-width:62px;text-align:center;padding:1px 6px;border-radius:5px;font-size:11px;font-weight:700;letter-spacing:.04em;flex:none}
+.src.PANEL{background:#2c2616;color:#f0c674}.src.SCREEN{background:#163029;color:#7fdcc0}.src.PC{background:#1a2733;color:#9ad8f2}
+.src.REMOTE{background:#2a2340;color:#d7c8ff}.src.SYSTEM,.src.GATEWAY{background:#1e2530;color:#c9d3dc}
+.actrow{display:flex;gap:10px;align-items:baseline;font-size:13px;line-height:18px}
+.actrow .t{color:var(--faint);width:150px;flex:none;font-variant-numeric:tabular-nums}
+.actrow>span:last-child{flex:1;min-width:0;overflow-wrap:anywhere}
 
 /* controls */
 .lbl{font-size:13px;color:var(--muted);font-weight:600}
@@ -185,6 +192,21 @@ dialog h2{margin:0 0 4px;font-size:18px}
   .bar{width:56px}
   dialog{width:min(440px,94vw);padding:18px}
 }
+
+/* digital twin */
+.twin-grid{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:14px;align-items:start}
+.twin-3d{position:relative;height:540px;background:radial-gradient(ellipse at 50% 30%,#18232e 0%,#0b1015 75%);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.twin-3d canvas{display:block}
+.twin-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;text-align:center;padding:20px;pointer-events:none}
+.twin-side{display:flex;flex-direction:column;gap:10px}
+.twin-kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.twin-kpis .kpi .v{font-size:17px}
+.twin-box{padding:12px 14px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;gap:8px}
+.twin-in{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.twin-in input{width:64px;height:30px;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:0 8px;font-size:13px}
+#twWiChart{width:100%;height:150px;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+#twLamp.ok .l{background:var(--ok)} #twLamp.warn .l{background:var(--warn)} #twLamp.bad .l{background:var(--bad)}
+@media (max-width:1100px){.twin-grid{grid-template-columns:minmax(0,1fr)}.twin-3d{height:420px}}
 </style>
 </head>
 <body>
@@ -313,6 +335,12 @@ dialog h2{margin:0 0 4px;font-size:18px}
         <div class="row"><h2>Events</h2><span class="spacer"></span><button type="button" class="small" id="btnClearLog">Clear</button></div>
         <div class="log" id="log"></div>
       </section>
+
+      <section class="panel">
+        <div class="row"><h2>Activity log</h2><span class="spacer"></span><button type="button" class="small" id="btnActLoad" title="Read the last 200 actions saved in the controller">Load from controller</button><button type="button" class="small" id="btnActCsv">Export CSV</button></div>
+        <div style="font-size:12px;color:var(--muted);margin:-4px 0 4px">Who changed what. Saved inside the controller (last 512 actions, kept after power loss). Sources: PANEL buttons/switches, SCREEN, PC (USB), REMOTE (online).</div>
+        <div class="log" id="actlog"></div>
+      </section>
     </div>
 
     <!-- ---------- Control ---------- -->
@@ -373,6 +401,57 @@ dialog h2{margin:0 0 4px;font-size:18px}
       <button type="button" class="btn btn-primary" id="btnSend">Send to controller</button>
     </section>
   </div>
+
+  <!-- ================= Digital Twin (3D) ================= -->
+  <section class="panel" id="twinPanel">
+    <div class="row">
+      <h2>Digital Twin · 3D</h2>
+      <span class="sub">monitoring only — sends nothing to the controller</span>
+      <span class="spacer"></span>
+      <span class="chip" id="twinViewChip" style="height:30px;font-size:12px">MIRROR · real time</span>
+      <button type="button" class="small" id="twinResync" title="Copy the measured level into the model and start again">Resync model</button>
+    </div>
+    <div class="twin-grid">
+      <div class="twin-3d" id="twinCanvas">
+        <div class="twin-msg" id="twinMsg">Waiting for data…</div>
+      </div>
+      <div class="twin-side">
+        <div class="twin-kpis">
+          <div class="kpi"><span class="k">Tank 3 · measured</span><span class="v mono" id="twM3">--</span></div>
+          <div class="kpi"><span class="k">Tank 3 · model</span><span class="v mono" id="twP3">--</span></div>
+          <div class="kpi"><span class="k">Difference (meas − model)</span><span class="v mono" id="twRes">--</span></div>
+          <div class="kpi"><span class="k">Pump flow (model)</span><span class="v mono" id="twQ">--</span></div>
+          <div class="kpi"><span class="k">Tank 1 · model</span><span class="v mono" id="twP1">--</span></div>
+          <div class="kpi"><span class="k">Tank 2 · model</span><span class="v mono" id="twP2">--</span></div>
+        </div>
+        <div class="lamp" id="twLamp" style="justify-content:space-between"><span style="display:flex;gap:8px;align-items:center"><span class="l"></span>Model vs plant</span><span class="s">--</span></div>
+        <div class="hint" id="twHint">Model and plant agree when the difference stays small. A growing difference means something in the real plant changed (leak, valve, pump, sensor) or the model values need tuning.</div>
+
+        <div class="twin-box">
+          <div class="row"><b style="font-size:14px">What-if (faster than real time)</b></div>
+          <div class="sub">Starts from the state now and asks: what happens if the pump stays at this PWM?</div>
+          <div class="row" style="gap:8px">
+            <label class="twin-in">PWM<input id="twWiPwm" class="mono" value="180" inputmode="numeric"></label>
+            <label class="twin-in">Minutes<input id="twWiMin" class="mono" value="10" inputmode="numeric"></label>
+            <button type="button" class="small" id="twWiRun">Run</button>
+          </div>
+          <canvas id="twWiChart" height="150"></canvas>
+          <div class="sub mono" id="twWiOut">--</div>
+          <div class="row" style="gap:8px">
+            <span class="sub">Play in 3D</span>
+            <div class="seg" role="group" id="twSpeed">
+              <button type="button" data-s="10" aria-pressed="false">×10</button>
+              <button type="button" data-s="30" aria-pressed="true">×30</button>
+              <button type="button" data-s="100" aria-pressed="false">×100</button>
+            </div>
+            <button type="button" class="small" id="twWiPlay" disabled>Play</button>
+            <button type="button" class="small" id="twWiStop" style="display:none">Back to live</button>
+          </div>
+        </div>
+        <div class="sub" id="twCfgText"></div>
+      </div>
+    </div>
+  </section>
 </div>
 
 <dialog id="dlgWifi">
@@ -457,6 +536,50 @@ const $ = (id) => document.getElementById(id);
 // ====================================================================
 //  Event log
 // ====================================================================
+// ---------------- Activity log (from the controller) ----------------
+S.acts = new Map();
+function actTimeText(a) {
+  if (a.e) return localStamp(new Date(a.e * 1000)).slice(0, 19);
+  const u = a.u | 0;
+  return `boot ${a.b} +${[u / 3600 | 0, (u / 60 | 0) % 60, u % 60].map(x => String(x).padStart(2, '0')).join(':')}`;
+}
+function renderActs() {
+  const box = $('actlog');
+  const arr = [...S.acts.values()].sort((x, y) => y.n - x.n).slice(0, 300);
+  box.innerHTML = '';
+  arr.forEach(a => {
+    const el = document.createElement('div');
+    el.className = 'actrow';
+    el.innerHTML = '<span class="t mono"></span><span class="src"></span><span></span>';
+    el.children[0].textContent = actTimeText(a);
+    el.children[1].textContent = a.s;
+    el.children[1].classList.add(a.s);
+    el.children[2].textContent = a.x;
+    box.appendChild(el);
+  });
+}
+function addAct(a, live) {
+  if (!a || !a.n) return;
+  S.acts.set(a.n, a);
+  if (S.acts.size > 2000) { const k = Math.min(...S.acts.keys()); S.acts.delete(k); }
+  renderActs();
+  if (live) log('ACTION', 'act', `${a.s}: ${a.x}`);
+}
+function exportActs() {
+  const arr = [...S.acts.values()].sort((x, y) => x.n - y.n);
+  if (!arr.length) { log('SYSTEM', 'sys', 'Activity log is empty — press "Load from controller" first'); return; }
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const rows = ['seq,boot,uptime_s,time_utc,source,action'].concat(arr.map(a =>
+    [a.n, a.b, a.u, a.e ? new Date(a.e * 1000).toISOString() : '', a.s, q(a.x)].join(',')));
+  const blob = new Blob([rows.join('\n') + '\n'], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const el = document.createElement('a');
+  el.href = url; el.download = `activity_log_${localStamp(new Date()).replace(/[: ]/g, '-').slice(0, 19)}.csv`;
+  document.body.appendChild(el); el.click(); el.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function sendTime() { sendObj({ time: Math.floor(Date.now() / 1000) }, true); }
+
 function log(tag, cls, text) {
   const el = document.createElement('div');
   el.className = 'logline';
@@ -490,7 +613,8 @@ $('btnConnect').addEventListener('click', async () => {
     setConnUI();
     log('SYSTEM', 'sys', 'Connected by USB');
     readLoop();
-    setTimeout(() => { if (S.via === 'usb') sendObj({ gw: '?' }, true); }, 1500);   // a gateway answers with its status; the controller ignores it
+    setTimeout(() => { if (S.via === 'usb') sendObj({ gw: '?' }, true); }, 1500);
+    setTimeout(() => { if (S.via === 'usb') sendTime(); }, 2500);       // the controller stamps its activity log with real time   // a gateway answers with its status; the controller ignores it
   } catch (e) {
     if (e && e.name !== 'NotFoundError') log('ERROR', 'err', 'Could not open port: ' + e.message);
   }
@@ -681,6 +805,7 @@ async function connectOnline(host, port, dev, user, pass) {
   setConnUI(); applyRemoteUI();
   log('SYSTEM', 'sys', `Connected online · device "${dev}"`);
   setTimeout(() => { if (S.via === 'online' && !S.remote) { S.remote = { gw: 'unknown' }; applyRemoteUI(); } }, 4000);
+  setTimeout(() => { if (S.via === 'online' && canCommandOnline()) sendTime(); }, 5000);
 }
 
 function onRemoteStatus(text) {
@@ -858,6 +983,9 @@ function handleLine(line) {
     (m.rej || []).forEach(r => log('REJECTED', 'rej', `${r.k} = ${JSON.stringify(r.v)} — allowed ${r.min} to ${r.max}`));
     return;
   }
+  if (m.act) { addAct(m.act, true); return; }
+  if (m.lg) { addAct(m.lg, false); return; }
+  if (m.lg_end) { log('SYSTEM', 'sys', `Activity log loaded (${S.acts.size} actions)`); return; }
   if (m.ev === 'gains') {
     S.gainsInUse[m.mode] = { g: m.g || {}, lock: m.lock || [] };
     const parts = Object.entries(m.g || {}).map(([k, v]) => `${k} ${fmtGain(v)}${(m.lock || []).includes(k) ? ' (locked)' : ''}`);
@@ -868,6 +996,8 @@ function handleLine(line) {
   if (m.ev === 'panel') { log('PANEL', 'sys', `Panel button: ${MODE_NAMES[m.mode] || m.mode}`); return; }
   if (m.ev === 'sys') { log('PANEL', m.on ? 'ok' : 'err', m.on ? 'System switch ON — starts in Manual, pump 0' : 'System switch OFF — pump stopped, commands are refused'); return; }
   if (m.ev === 'psw') { log('PANEL', 'sys', m.on ? 'Pump switch ON (Manual: full speed, adjust from here)' : 'Pump switch OFF (Manual: pump 0)'); return; }
+  if (m.ev === 'estop_hw') { log(m.on ? 'ERROR' : 'PANEL', m.on ? 'err' : 'sys', m.on ? 'E-stop button on the panel PRESSED — pump stopped' : 'E-stop button on the panel released — press RESET E-STOP (or turn the System switch OFF and ON) to continue'); return; }
+  if (m.err === 'estop_hw_pressed') { log('REJECTED', 'rej', 'Cannot reset — the E-stop button on the panel is still pressed. Release it first.'); return; }
   if (m.err === 'system_off') { log('REJECTED', 'rej', 'Not applied — the System switch on the panel is OFF'); return; }
   if (m.err === 'pump_switch_off') { log('PANEL', 'rej', 'Saved, but the Pump switch on the panel is OFF — pump stays at 0'); return; }
   if (m.boot) { log('BOOT', 'boot', m.sim ? 'ESP32 started in SIMULATION mode (tanks simulated inside the ESP32)' : 'ESP32 started (reset or power-up)'); S.data = []; if (S.csv.length) S.session++; return; }
@@ -919,6 +1049,7 @@ function onTelemetry(m) {
   renderProcess(m);
   renderStatus(m);
   drawCharts();
+  if (window.TWIN) TWIN.onTelemetry(m);   // digital twin (monitoring only)
 }
 
 // ====================================================================
@@ -961,7 +1092,7 @@ function renderStatus(m) {
   $('spBadge').textContent = m.mode === 0 ? `· PWM ${m.pwm}` : `· SP ${m.sp.toFixed(1)} cm`;
   setLamp('lampDerate', !!m.derate, 'on-warn', 'ACTIVE', 'OFF');
   setLamp('lampSfault', !!m.sfault, 'on-bad', 'FAULT', 'OK');
-  setLamp('lampEstop', !!m.estop, 'on-bad', 'ACTIVE', 'RELEASED');
+  setLamp('lampEstop', !!m.estop, 'on-bad', m.eshw ? 'PANEL BUTTON' : 'ACTIVE', 'RELEASED');
   if (m.sys !== undefined) { $('lampSys').style.display = ''; setLamp('lampSys', !m.sys, 'on-bad', 'OFF', 'ON'); }
   if (m.psw !== undefined) { $('lampPsw').style.display = ''; setLamp('lampPsw', !m.psw, 'on-warn', 'OFF', 'ON'); }
   $('timing').textContent = `late ${m.late ?? '-'} · max ${m.maxl ?? '-'} ms`;
@@ -1101,6 +1232,11 @@ document.querySelectorAll('#winSeg button').forEach(b => b.addEventListener('cli
 $('chkEst').addEventListener('change', e => { S.showEst = e.target.checked; drawCharts(); });
 $('btnClearData').addEventListener('click', () => { S.data = []; S.csv = []; S.session = 1; drawCharts(); log('SYSTEM', 'sys', 'Trend data cleared'); });
 $('btnClearLog').addEventListener('click', () => { $('log').innerHTML = ''; });
+$('btnActLoad').addEventListener('click', async () => {
+  if (!S.connected) { log('SYSTEM', 'sys', 'Not connected — connect first'); return; }
+  if (await sendObj({ get: 'log', n: 200 })) log('SYSTEM', 'sys', 'Reading the activity log from the controller…');
+});
+$('btnActCsv').addEventListener('click', exportActs);
 
 $('btnCsv').addEventListener('click', () => {
   const head = 'session,pc_time_utc,esp_ms,mode,sp,h1_est,h2_est,h3,d_est,u_req,pwm,derate,sensor_fault,estop';
@@ -1242,6 +1378,338 @@ $('btnEstop').addEventListener('click', async () => {
 // init
 renderModes(); renderGains(); setConnUI(); drawCharts();
 log('SYSTEM', 'sys', 'Ready. At the plant: Connect USB (close the Serial Monitor first). From anywhere: Connect Online.');
+</script>
+
+<!-- ================= Digital Twin (3D) ================= -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+'use strict';
+// ╔════════════════════════════════════════════════════════════════════╗
+// ║  إعدادات التوأم الرقمي — هذي القيم اللي تعدلها                    ║
+// ║  (التوأم يراقب ويعرض بس — ما يرسل أي أمر للكنترولر)               ║
+// ╚════════════════════════════════════════════════════════════════════╝
+const TWIN_CFG = {
+  // ---- معاملات التصريف (تأثير المواسير والمحابس) ----
+  C_12:  0.8,     // بين خزان 1 و 2
+  C_23:  0.8,     // بين خزان 2 و 3
+  C_OUT: 0.48,    // مخرج خزان 3 (يتغير لما تفتح أو تقفل المحبس)
+
+  // ---- المضخة ----
+  // أمر المضخة (PWM) ياخذه التوأم من الكنترولر مباشرة.
+  // اللي يحتاجه منك: كم تطلع المضخة فعلياً عند PWM 255 بعد الرفع 1.45 م.
+  // من اختبار السطل: (لترات ÷ ثواني) × 1000 = cm³/s
+  //   مثال: 10 لتر في 30 ثانية → 0.333 × 1000 = 333
+  PUMP_MAX_FLOW: 555.55,   // [cm³/s] عند PWM 255
+  PWM_DEADZONE:  27,       // أقل PWM يبدأ عنده الماء يطلع
+
+  // ---- التنبيه ----
+  RESID_ALARM_CM: 3,       // لو الفرق بين المقاس والنموذج أكبر من كذا [cm] ...
+  RESID_ALARM_S:  10,      // ... ومستمر كذا ثانية → تنبيه
+
+  // ---- ثوابت النظام (لا تغيرها إلا لو تغير التصميم) ----
+  A_T: 400,       // مساحة مقطع الخزان [cm²]  (20 × 20)
+  A_P: 1.58,      // مساحة مقطع الماسورة [cm²]
+  H_PIPE: 5,      // ارتفاع فتحات التصريف عن القاع [cm]
+  H_TANK: 100,    // ارتفاع الخزان [cm]
+  G: 980,         // الجاذبية [cm/s²]
+};
+// ══════════════════════════════════════════════════════════════════════
+
+const TWIN = (() => {
+  const C = TWIN_CFG;
+  const $t = (id) => document.getElementById(id);
+  const T = {
+    h: null,            // model levels [h1,h2,h3] (cm)
+    lastT: null,        // controller time of last sample (ms)
+    meas: null,         // last telemetry
+    qin: 0,
+    resSince: 0, alarm: false,
+    view: 'mirror',     // 'mirror' | 'replay'
+    wi: null,           // what-if result {t:[], h:[[h1,h2,h3]...], pwm}
+    replayT: 0, speed: 30,
+  };
+
+  // ---------- model (same physics as the ESP32 simStep) ----------
+  function pwmToFlow(pwm) {
+    if (!(pwm > C.PWM_DEADZONE)) return 0;
+    return (Math.min(pwm, 255) - C.PWM_DEADZONE) / (255 - C.PWM_DEADZONE) * C.PUMP_MAX_FLOW;
+  }
+  function step(h, qin, dt) {
+    const k = Math.sqrt(2 * C.G) * C.A_P / C.A_T;
+    const N = Math.max(1, Math.ceil(dt / 0.01)), s = dt / N;
+    for (let n = 0; n < N; n++) {
+      const e1 = Math.max(h[0], C.H_PIPE), e2 = Math.max(h[1], C.H_PIPE), e3 = Math.max(h[2], C.H_PIPE);
+      const d12 = e1 - e2, d23 = e2 - e3;
+      const q12 = k * C.C_12 * Math.sign(d12) * Math.sqrt(Math.abs(d12));
+      const q23 = k * C.C_23 * Math.sign(d23) * Math.sqrt(Math.abs(d23));
+      const qo  = k * C.C_OUT * Math.sqrt(Math.max(h[2] - C.H_PIPE, 0));
+      h[0] += s * (qin / C.A_T - q12);
+      h[1] += s * (q12 - q23);
+      h[2] += s * (q23 - qo);
+      for (let i = 0; i < 3; i++) h[i] = Math.min(Math.max(h[i], 0), C.H_TANK);
+    }
+    return h;
+  }
+  function resync(m) {
+    m = m || T.meas; if (!m) return;
+    T.h = [m.h1 > 0 ? m.h1 : m.h3, m.h2 > 0 ? m.h2 : m.h3, m.h3];
+    T.lastT = m.t; T.resSince = 0; T.alarm = false;
+  }
+
+  // ---------- telemetry hook ----------
+  function onTelemetry(m) {
+    T.meas = m;
+    T.qin = pwmToFlow(m.pwm);
+    if (!T.h || T.lastT === null) { resync(m); }
+    else {
+      const dt = (m.t - T.lastT) / 1000;
+      if (dt > 0 && dt <= 5) step(T.h, T.qin, dt);
+      else if (dt > 5 || dt < 0) resync(m);      // gap or controller restart
+      T.lastT = m.t;
+    }
+    // difference alarm
+    const r = m.h3 - T.h[2];
+    if (Math.abs(r) > C.RESID_ALARM_CM && !m.sfault) {
+      if (!T.resSince) T.resSince = m.t || 1;
+      T.alarm = (m.t - T.resSince) / 1000 >= C.RESID_ALARM_S;
+    } else { T.resSince = 0; T.alarm = false; }
+    renderSide(m, r);
+    if (T.view === 'mirror') setScene(T.h[0], T.h[1], m.h3, m.sp, m.pwm, T.alarm);
+    $t('twinMsg').style.display = 'none';
+  }
+
+  function renderSide(m, r) {
+    $t('twM3').textContent = m.h3.toFixed(2) + ' cm';
+    $t('twP3').textContent = T.h[2].toFixed(2) + ' cm';
+    $t('twRes').textContent = (r >= 0 ? '+' : '−') + Math.abs(r).toFixed(2) + ' cm';
+    $t('twQ').textContent = T.qin.toFixed(0) + ' cm³/s';
+    $t('twP1').textContent = T.h[0].toFixed(1) + ' cm';
+    $t('twP2').textContent = T.h[1].toFixed(1) + ' cm';
+    const L = $t('twLamp'), s = L.querySelector('.s');
+    L.classList.remove('ok', 'warn', 'bad');
+    if (m.sfault) { L.classList.add('warn'); s.textContent = 'SENSOR FAULT'; }
+    else if (T.alarm) { L.classList.add('bad'); s.textContent = 'MISMATCH'; }
+    else if (T.resSince) { L.classList.add('warn'); s.textContent = 'CHECKING'; }
+    else { L.classList.add('ok'); s.textContent = 'MATCH'; }
+  }
+
+  // ---------- what-if (faster than real time) ----------
+  function runWhatIf() {
+    const base = T.meas;
+    if (!base || !T.h) { $t('twWiOut').textContent = 'No data yet — connect first.'; return; }
+    const pwm = Math.round(+$t('twWiPwm').value), mins = +$t('twWiMin').value;
+    if (!(pwm >= 0 && pwm <= 255) || !(mins > 0 && mins <= 120)) { $t('twWiOut').textContent = 'PWM 0–255, minutes 1–120'; return; }
+    const t0 = performance.now();
+    const h = [T.h[0], T.h[1], base.h3], q = pwmToFlow(pwm);
+    const out = { t: [0], h: [h.slice()], pwm, sp: base.sp };
+    let over90 = null;
+    const total = mins * 60;
+    for (let s = 1; s <= total; s++) {
+      step(h, q, 1);
+      out.t.push(s); out.h.push(h.slice());
+      if (over90 === null && h[0] >= 90) over90 = s;
+    }
+    const ms = performance.now() - t0;
+    T.wi = out;
+    drawWhatIf(out);
+    const last = out.h[out.h.length - 1];
+    let txt = `${mins} min simulated in ${ms.toFixed(0)} ms · end: T1 ${last[0].toFixed(1)} · T2 ${last[1].toFixed(1)} · T3 ${last[2].toFixed(1)} cm`;
+    if (over90 !== null) txt += ` · ⚠ Tank 1 reaches 90 cm after ${(over90 / 60).toFixed(1)} min`;
+    $t('twWiOut').textContent = txt;
+    $t('twWiPlay').disabled = !SCENE;
+  }
+  function drawWhatIf(o) {
+    const c = $t('twWiChart'), dpr = window.devicePixelRatio || 1;
+    const w = c.clientWidth, hgt = c.clientHeight;
+    c.width = w * dpr; c.height = hgt * dpr;
+    const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, w, hgt);
+    const p = { l: 30, r: 8, t: 8, b: 18 }, W = w - p.l - p.r, H = hgt - p.t - p.b, tmax = o.t[o.t.length - 1];
+    const X = (t) => p.l + t / tmax * W, Y = (v) => p.t + (1 - v / 100) * H;
+    x.font = '10px IBM Plex Mono, monospace'; x.fillStyle = '#6f7c89'; x.strokeStyle = '#243040'; x.lineWidth = 1;
+    [0, 25, 50, 75, 100].forEach(v => { x.beginPath(); x.moveTo(p.l, Y(v)); x.lineTo(w - p.r, Y(v)); x.stroke(); x.fillText(v, 4, Y(v) + 3); });
+    x.fillText(`${(tmax / 60).toFixed(0)} min`, w - p.r - 40, hgt - 4);
+    x.fillStyle = 'rgba(240,160,48,.12)'; x.fillRect(p.l, Y(100), W, Y(90) - Y(100));
+    const line = (i, col, dash) => { x.strokeStyle = col; x.lineWidth = 2; x.setLineDash(dash || []); x.beginPath();
+      o.h.forEach((hh, k) => { const px = X(o.t[k]), py = Y(hh[i]); k ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); x.setLineDash([]); };
+    line(0, '#9ad8f2', [4, 3]); line(1, '#5aa9d6', [4, 3]); line(2, '#2f8fbf');
+    x.strokeStyle = '#f0a030'; x.setLineDash([2, 3]); x.beginPath(); x.moveTo(p.l, Y(o.sp)); x.lineTo(w - p.r, Y(o.sp)); x.stroke(); x.setLineDash([]);
+    x.fillStyle = '#c9d3dc'; x.fillText('T1', X(tmax) - 20, Y(o.h[o.h.length - 1][0]) - 4);
+    x.fillText('T3', X(tmax) - 20, Y(o.h[o.h.length - 1][2]) + 12);
+  }
+  function playWhatIf() {
+    if (!T.wi || !SCENE) return;
+    T.view = 'replay'; T.replayT = 0;
+    $t('twWiStop').style.display = ''; $t('twWiPlay').disabled = true;
+    $t('twinViewChip').textContent = `WHAT-IF · ×${T.speed}`;
+    $t('twinViewChip').style.color = '#d7c8ff';
+  }
+  function stopReplay() {
+    T.view = 'mirror';
+    $t('twWiStop').style.display = 'none'; $t('twWiPlay').disabled = !T.wi;
+    $t('twinViewChip').textContent = 'MIRROR · real time'; $t('twinViewChip').style.color = '';
+    if (T.meas && T.h) setScene(T.h[0], T.h[1], T.meas.h3, T.meas.sp, T.meas.pwm, T.alarm);
+  }
+
+  // ---------- 3D scene ----------
+  let SCENE = null;
+  const TANK_W = 20, BASE_Y = 70, GAP = 14, SUMP_H = 40;
+  function buildScene() {
+    const host = $t('twinCanvas');
+    if (typeof THREE === 'undefined') { $t('twinMsg').textContent = '3D view needs internet (three.js). The model numbers on the right still work.'; return; }
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    host.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(38, 1, 1, 2000);
+    camera.position.set(200, 190, 300);
+    let controls = null;
+    if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.set(0, 90, 0); controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.49; controls.minDistance = 120; controls.maxDistance = 600; controls.update(); }
+    else camera.lookAt(0, 85, 0);
+
+    scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x1a2430, 0.9));
+    const sun = new THREE.DirectionalLight(0xffffff, 0.7); sun.position.set(120, 260, 160); scene.add(sun);
+
+    const mat = (c, o) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, metalness: 0.1, transparent: o !== undefined, opacity: o === undefined ? 1 : o });
+    // table + frame
+    const table = new THREE.Mesh(new THREE.BoxGeometry(150, 3, 60), mat(0x3a3f45)); table.position.set(0, BASE_Y - 1.5, 0); scene.add(table);
+    [[-70, -26], [70, -26], [-70, 26], [70, 26]].forEach(([x, z]) => { const l = new THREE.Mesh(new THREE.BoxGeometry(4, BASE_Y - 3, 4), mat(0x2b3035)); l.position.set(x, (BASE_Y - 3) / 2, z); scene.add(l); });
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(260, 48), new THREE.MeshStandardMaterial({ color: 0x10171e, roughness: 1 })); floor.rotation.x = -Math.PI / 2; scene.add(floor);
+    const grid = new THREE.GridHelper(400, 20, 0x22303d, 0x1a242e); grid.position.y = 0.05; scene.add(grid);
+
+    // tanks
+    const xs = [-(TANK_W + GAP), 0, TANK_W + GAP];
+    const tanks = xs.map((x, i) => {
+      const g = new THREE.Group(); g.position.set(x, BASE_Y, 0); scene.add(g);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(TANK_W, C.H_TANK, TANK_W), new THREE.MeshPhysicalMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0, depthWrite: false }));
+      glass.position.y = C.H_TANK / 2; g.add(glass);
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(TANK_W, C.H_TANK, TANK_W)), new THREE.LineBasicMaterial({ color: 0x8fb8d4, transparent: true, opacity: 0.7 }));
+      edges.position.y = C.H_TANK / 2; g.add(edges);
+      const wcol = i === 2 ? 0x2f8fbf : 0x5aa9d6, wop = i === 2 ? 0.85 : 0.5;
+      const water = new THREE.Mesh(new THREE.BoxGeometry(TANK_W - 0.8, 1, TANK_W - 0.8), new THREE.MeshStandardMaterial({ color: wcol, transparent: true, opacity: wop, roughness: 0.2, metalness: 0.05 }));
+      water.position.y = 0.5; g.add(water);
+      // tick marks every 25 cm
+      for (let v = 25; v < C.H_TANK; v += 25) { const t = new THREE.Mesh(new THREE.BoxGeometry(3, 0.4, 0.4), mat(0x8b98a5)); t.position.set(TANK_W / 2 - 1.5, v, TANK_W / 2 + 0.2); g.add(t); }
+      const label = makeLabel(); label.sprite.position.set(0, C.H_TANK + (i === 1 ? 19 : 8), 0); g.add(label.sprite);
+      return { g, water, edges, label };
+    });
+    // protection zone on tank 1 (90–100)
+    const zone = new THREE.Mesh(new THREE.BoxGeometry(TANK_W + 0.6, 10, TANK_W + 0.6), new THREE.MeshBasicMaterial({ color: 0xf0a030, transparent: true, opacity: 0.12, depthWrite: false }));
+    zone.position.set(xs[0], BASE_Y + 95, 0); scene.add(zone);
+    // setpoint ring in tank 3
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(TANK_W + 3, 0.5, TANK_W + 3), new THREE.MeshBasicMaterial({ color: 0xf0a030, transparent: true, opacity: 0.85 }));
+    sp.position.set(xs[2], BASE_Y + 25, 0); scene.add(sp);
+
+    // pipes + valves between tanks (at H_PIPE)
+    const pipeMat = mat(0x9aa3ab);
+    const hpipe = (x1, x2, y, z) => { const len = Math.abs(x2 - x1); const p = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, len, 12), pipeMat); p.rotation.z = Math.PI / 2; p.position.set((x1 + x2) / 2, y, z || 0); scene.add(p); return p; };
+    const vpipe = (x, y1, y2, z) => { const len = Math.abs(y2 - y1); const p = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, len, 12), pipeMat); p.position.set(x, (y1 + y2) / 2, z || 0); scene.add(p); return p; };
+    const valve = (x, y) => { const v = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4), mat(0xc0392b)); v.position.set(x, y, 0); scene.add(v); const h = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 7), mat(0xd35400)); h.position.set(x, y + 3, 0); scene.add(h); };
+    const yp = BASE_Y + C.H_PIPE;
+    hpipe(xs[0] + TANK_W / 2, xs[1] - TANK_W / 2, yp); valve((xs[0] + xs[1]) / 2, yp);
+    hpipe(xs[1] + TANK_W / 2, xs[2] - TANK_W / 2, yp); valve((xs[1] + xs[2]) / 2, yp);
+    // outlet of tank 3 → down to sump
+    const xo = xs[2] + TANK_W / 2 + 10;
+    hpipe(xs[2] + TANK_W / 2, xo, yp); valve(xs[2] + TANK_W / 2 + 5, yp);
+    vpipe(xo, SUMP_H + 6, yp);
+    // sump (lower tank)
+    const sump = new THREE.Mesh(new THREE.BoxGeometry(110, SUMP_H, 44), new THREE.MeshPhysicalMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.1, depthWrite: false }));
+    sump.position.set(0, SUMP_H / 2 + 2, 0); scene.add(sump);
+    const sumpEdges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(110, SUMP_H, 44)), new THREE.LineBasicMaterial({ color: 0x5a7a90 }));
+    sumpEdges.position.copy(sump.position); scene.add(sumpEdges);
+    const sumpWater = new THREE.Mesh(new THREE.BoxGeometry(109, SUMP_H * 0.6, 43), new THREE.MeshStandardMaterial({ color: 0x2f8fbf, transparent: true, opacity: 0.35 }));
+    sumpWater.position.set(0, SUMP_H * 0.3 + 2, 0); scene.add(sumpWater);
+    // pump + riser to top of tank 1
+    const xp = xs[0] - TANK_W / 2 - 22;
+    const pump = new THREE.Group(); pump.position.set(xp, 8, 30); scene.add(pump);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 12, 24), mat(0x2d6a8a)); body.rotation.x = Math.PI / 2; pump.add(body);
+    const imp = new THREE.Mesh(new THREE.BoxGeometry(10, 1.5, 1.5), mat(0xe6edf3)); imp.position.z = 6.5; pump.add(imp);
+    const imp2 = imp.clone(); imp2.rotation.z = Math.PI / 2; pump.add(imp2);
+    const impGroup = new THREE.Group(); impGroup.add(imp, imp2); impGroup.position.z = 6.5; imp.position.z = 0; imp2.position.z = 0; pump.add(impGroup);
+    const riserTop = BASE_Y + C.H_TANK + 8;
+    vpipe(xp, 14, riserTop, 30);
+    const hz = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 30, 12), pipeMat); hz.rotation.x = Math.PI / 2; hz.position.set(xp, riserTop, 15); scene.add(hz);
+    hpipe(xp, xs[0], riserTop, 0);
+    vpipe(xs[0], BASE_Y + C.H_TANK - 4, riserTop, 0);
+    // inlet stream into tank 1
+    const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 1, 10), new THREE.MeshStandardMaterial({ color: 0x5ab4e0, transparent: true, opacity: 0.7 }));
+    scene.add(stream);
+    // pump suction from sump
+    hpipe(xp, -45, 8, 30);
+    const suc = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 20, 12), pipeMat); suc.rotation.x = Math.PI / 2; suc.position.set(-45, 8, 20); scene.add(suc);
+    const pumpLabel = makeLabel(); pumpLabel.sprite.position.set(xp, 28, 30); scene.add(pumpLabel.sprite);
+
+    SCENE = { renderer, scene, camera, controls, tanks, sp, stream, xs, impGroup, pumpLabel, pwm: 0, host };
+    const resize = () => { const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); };
+    resize(); window.addEventListener('resize', resize);
+    let prev = performance.now();
+    const loop = (now) => {
+      const dt = Math.min((now - prev) / 1000, 0.1); prev = now;
+      if (T.view === 'replay' && T.wi) {
+        T.replayT += dt * T.speed;
+        const i = Math.min(Math.floor(T.replayT), T.wi.h.length - 1), hh = T.wi.h[i];
+        setScene(hh[0], hh[1], hh[2], T.wi.sp, T.wi.pwm, false, `t+${(T.replayT / 60).toFixed(1)} min`);
+        if (i >= T.wi.h.length - 1) stopReplay();
+      }
+      SCENE.impGroup.rotation.z += dt * (SCENE.pwm / 255) * 25;
+      if (controls) controls.update();
+      renderer.render(scene, camera);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+  function makeLabel() {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
+    const tex = new THREE.CanvasTexture(cv);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    sprite.scale.set(30, 7.5, 1);
+    let last = '';
+    return { sprite, set(top, bottom, col) {
+      const key = top + '|' + bottom + '|' + col; if (key === last) return; last = key;
+      const x = cv.getContext('2d'); x.clearRect(0, 0, 512, 128);
+      x.fillStyle = 'rgba(14,19,24,.82)'; x.beginPath(); x.roundRect ? x.roundRect(8, 8, 496, 112, 20) : x.rect(8, 8, 496, 112); x.fill();
+      x.textAlign = 'center'; x.fillStyle = '#8b98a5'; x.font = '600 34px IBM Plex Sans, sans-serif'; x.fillText(top, 256, 52);
+      x.fillStyle = col || '#e6edf3'; x.font = '600 42px IBM Plex Mono, monospace'; x.fillText(bottom, 256, 100);
+      tex.needsUpdate = true;
+    } };
+  }
+  function setScene(h1, h2, h3, sp, pwm, alarm, tag) {
+    if (!SCENE) return;
+    const hs = [h1, h2, h3];
+    SCENE.tanks.forEach((tk, i) => {
+      const v = Math.max(hs[i], 0.3);
+      tk.water.scale.y = v; tk.water.position.y = v / 2;
+      tk.edges.material.color.set(i === 2 && alarm ? 0xe5484d : 0x8fb8d4);
+      const name = i === 2 ? (tag ? 'Tank 3 · model' : 'Tank 3 · measured') : `Tank ${i + 1} · model`;
+      tk.label.set(tag && i === 0 ? tag : name, hs[i].toFixed(1) + ' cm', i === 2 && !tag ? '#6cc4ea' : '#9ad8f2');
+    });
+    SCENE.sp.position.y = BASE_Y + Math.max(0, Math.min(sp, C.H_TANK));
+    SCENE.pwm = pwm;
+    const q = pwmToFlow(pwm), top = BASE_Y + C.H_TANK - 4, bot = BASE_Y + Math.max(h1, 0);
+    SCENE.stream.visible = q > 0 && top > bot;
+    if (SCENE.stream.visible) { SCENE.stream.scale.set(0.4 + q / C.PUMP_MAX_FLOW, top - bot, 0.4 + q / C.PUMP_MAX_FLOW); SCENE.stream.position.set(SCENE.xs[0], (top + bot) / 2, 0); }
+    SCENE.pumpLabel.set('Pump', `PWM ${pwm} · ${q.toFixed(0)} cm³/s`, '#b39ddb');
+  }
+
+  // ---------- UI wiring ----------
+  function init() {
+    $t('twCfgText').textContent = `Model values: C12 ${C.C_12} · C23 ${C.C_23} · Cout ${C.C_OUT} · pump max ${C.PUMP_MAX_FLOW} cm³/s · dead-zone PWM ${C.PWM_DEADZONE} (edit TWIN_CFG in this file)`;
+    $t('twinResync').addEventListener('click', () => { resync(); if (T.meas) onTelemetry(T.meas); });
+    $t('twWiRun').addEventListener('click', runWhatIf);
+    $t('twWiPlay').addEventListener('click', playWhatIf);
+    $t('twWiStop').addEventListener('click', stopReplay);
+    $t('twSpeed').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      T.speed = +b.dataset.s;
+      $t('twSpeed').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+      if (T.view === 'replay') $t('twinViewChip').textContent = `WHAT-IF · ×${T.speed}`;
+    });
+    try { buildScene(); } catch (err) { $t('twinMsg').textContent = '3D view could not start: ' + err.message; }
+  }
+  init();
+  return { onTelemetry, resync, pwmToFlow, step };
+})();
+window.TWIN = TWIN;
 </script>
 </body>
 </html>
