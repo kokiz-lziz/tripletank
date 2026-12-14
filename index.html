@@ -613,7 +613,16 @@ $('btnConnect').addEventListener('click', async () => {
     setConnUI();
     log('SYSTEM', 'sys', 'Connected by USB');
     readLoop();
-    setTimeout(() => { if (S.via === 'usb') sendObj({ gw: '?' }, true); }, 1500);
+    S.noGw = false;
+    // a gateway answers {gw:'?'} with its status; the controller ignores it.
+    // Ask a few times: opening the port can reboot the board.
+    [1500, 3500, 6000].forEach(t => setTimeout(() => { if (S.via === 'usb' && !S.gw) sendObj({ gw: '?' }, true); }, t));
+    setTimeout(() => {
+      if (S.via === 'usb' && !S.gw) {
+        S.noGw = true; applyRemoteUI();
+        log('SYSTEM', 'sys', 'No gateway answered: this PC is connected to the CONTROLLER directly — remote access cannot be managed from here');
+      }
+    }, 8000);
     setTimeout(() => { if (S.via === 'usb') sendTime(); }, 2500);       // the controller stamps its activity log with real time   // a gateway answers with its status; the controller ignores it
   } catch (e) {
     if (e && e.name !== 'NotFoundError') log('ERROR', 'err', 'Could not open port: ' + e.message);
@@ -632,7 +641,7 @@ async function disconnect() {
     try { if (S.mq) S.mq.close(); } catch (_) {}
     S.mq = null;
   }
-  S.via = null; S.gw = null; S.remote = null;
+  S.via = null; S.gw = null; S.remote = null; S.noGw = false;
   setConnUI(); applyRemoteUI();
   log('SYSTEM', 'sys', 'Disconnected');
 }
@@ -854,7 +863,9 @@ function applyRemoteUI() {
   // Banner + control lock
   const ban = $('remoteBanner');
   let text = '', cls = '', lock = false;
-  if (S.via === 'usb' && g && g.remote === 'full') {
+  if (S.via === 'usb' && !g && S.noGw) {
+    text = 'This PC is plugged into the CONTROLLER, not the gateway: you can watch, but commands from here do not reach it and you are NOT the admin. Plug this PC into the GATEWAY by USB to control and to set remote access (Off / View / Full).'; cls = 'warn';
+  } else if (S.via === 'usb' && g && g.remote === 'full') {
     text = 'Remote control is ON — people connected online can send commands. Every online command appears in Events.'; cls = 'warn';
   } else if (S.via === 'usb' && g && !g.link) {
     text = 'Gateway connected, but the controller is not reachable over the wireless link.'; cls = 'warn';
@@ -959,7 +970,7 @@ function handleLine(line) {
   if (m.remote_cmd) { log('REMOTE', 'remote', 'Online command: ' + JSON.stringify(m.remote_cmd)); return; }
   if (m.remote_blocked) { log('REMOTE', 'remote', `Blocked online command (${m.remote_blocked.replace('_', ' ')})${m.cmd ? ': ' + JSON.stringify(m.cmd) : ''}`); return; }
   if (m.remote_rej) { log('REJECTED', 'rej', `The plant rejected the command (${m.remote_rej.replace('_', ' ')})`); return; }
-  if (m.gwboot) { log('BOOT', 'boot', 'Gateway started'); return; }
+  if (m.gwboot) { log('BOOT', 'boot', 'Gateway started'); if (S.via === 'usb') { S.noGw = false; sendObj({ gw: '?' }, true); } return; }
   if (m.wifilist) { renderWifiList(m.wifilist, m.err); return; }
   if (m.wifiset) { log('SYSTEM', 'sys', `Gateway is switching to WiFi "${m.wifiset.ssid}" (saved in the gateway)…`); return; }
   if (m.wifiscan) {
